@@ -1,0 +1,158 @@
+import os
+import pygame
+
+WIDTH, HEIGHT = 800, 600
+BG_COLOR = (0, 0, 0)
+TEXT_COLOR = (138, 210, 255)  # #8AD2FF
+FONT_SIZE = 26
+LINE_SPACING = 8
+MARGIN_X = 24
+MARGIN_Y = 24
+TYPE_DELAY_MS = 28
+CURSOR_BLINK_MS = 500
+MAX_VISIBLE_LINES = 18
+
+
+def load_font(size):
+    font_path = os.path.join(os.path.dirname(__file__), "wgterm.ttf")
+    if os.path.exists(font_path):
+        return pygame.font.Font(font_path, size)
+    return pygame.font.SysFont("consolas", size)
+
+
+class WarGamesTerminal:
+    def __init__(self):
+        pygame.init()
+        self.screen = pygame.display.set_mode((WIDTH, HEIGHT))
+        pygame.display.set_caption("WOPR Terminal")
+        self.clock = pygame.time.Clock()
+        self.font = load_font(FONT_SIZE)
+
+        self.visible_lines = []
+        self.current_input = ""
+        self.awaiting_input = False
+
+        self.type_queue = []
+        self.typing_line = ""
+        self.type_index = 0
+        self.last_type_tick = 0
+
+        self.cursor_visible = True
+        self.last_cursor_tick = pygame.time.get_ticks()
+
+        self.enqueue_output("WOPR SYSTEM READY.")
+        self.enqueue_output("LOGON:")
+        self.awaiting_input = True
+
+    def enqueue_output(self, text):
+        self.type_queue.append(text)
+
+    def append_line(self, text):
+        self.visible_lines.append(text)
+        if len(self.visible_lines) > MAX_VISIBLE_LINES:
+            self.visible_lines = self.visible_lines[-MAX_VISIBLE_LINES:]
+
+    def start_next_line(self):
+        if self.type_queue and self.typing_line == "":
+            self.typing_line = self.type_queue.pop(0)
+            self.type_index = 0
+            self.append_line("")
+
+    def update_typing(self):
+        now = pygame.time.get_ticks()
+        self.start_next_line()
+
+        if self.typing_line == "":
+            return
+
+        if now - self.last_type_tick >= TYPE_DELAY_MS:
+            self.last_type_tick = now
+            if self.type_index < len(self.typing_line):
+                self.visible_lines[-1] += self.typing_line[self.type_index]
+                self.type_index += 1
+            else:
+                self.typing_line = ""
+                self.type_index = 0
+
+    def handle_command(self, raw_command):
+        command = raw_command.strip().upper()
+        self.append_line(f"> {raw_command}")
+
+        if command == "JOSHUA":
+            self.enqueue_output("GREETINGS PROFESSOR FALKEN.")
+        elif command == "HELP GAMES":
+            self.enqueue_output("CHESS")
+            self.enqueue_output("POKER")
+            self.enqueue_output("GLOBAL THERMONUCLEAR WAR")
+        elif command:
+            self.enqueue_output("IDENTIFICATION NOT RECOGNIZED BY SYSTEM.")
+
+        self.enqueue_output("LOGON:")
+        self.awaiting_input = False
+        self.current_input = ""
+
+    def update_cursor(self):
+        now = pygame.time.get_ticks()
+        if now - self.last_cursor_tick >= CURSOR_BLINK_MS:
+            self.last_cursor_tick = now
+            self.cursor_visible = not self.cursor_visible
+
+    def draw(self):
+        self.screen.fill(BG_COLOR)
+        y = MARGIN_Y
+        line_height = self.font.get_height() + LINE_SPACING
+
+        for line in self.visible_lines:
+            surf = self.font.render(line, True, TEXT_COLOR)
+            self.screen.blit(surf, (MARGIN_X, y))
+            y += line_height
+
+        if self.awaiting_input and self.typing_line == "":
+            prompt = "LOGON: "
+            input_line = prompt + self.current_input
+            surf = self.font.render(input_line, True, TEXT_COLOR)
+            self.screen.blit(surf, (MARGIN_X, y))
+
+            if self.cursor_visible:
+                cursor_x = MARGIN_X + self.font.size(input_line)[0] + 2
+                cursor_y = y + 3
+                cursor_w = 12
+                cursor_h = self.font.get_height() - 6
+                pygame.draw.rect(
+                    self.screen,
+                    TEXT_COLOR,
+                    pygame.Rect(cursor_x, cursor_y, cursor_w, cursor_h),
+                )
+
+        pygame.display.flip()
+
+    def run(self):
+        running = True
+        while running:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    running = False
+                elif (
+                    event.type == pygame.KEYDOWN
+                    and self.awaiting_input
+                    and self.typing_line == ""
+                ):
+                    if event.key == pygame.K_RETURN:
+                        self.handle_command(self.current_input)
+                    elif event.key == pygame.K_BACKSPACE:
+                        self.current_input = self.current_input[:-1]
+                    elif event.unicode and event.unicode.isprintable():
+                        self.current_input += event.unicode
+
+            self.update_typing()
+            if not self.type_queue and self.typing_line == "":
+                self.awaiting_input = True
+            self.update_cursor()
+            self.draw()
+            self.clock.tick(60)
+
+        pygame.quit()
+
+
+if __name__ == "__main__":
+    WarGamesTerminal().run()
